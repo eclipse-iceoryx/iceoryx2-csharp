@@ -974,25 +974,37 @@ internal static partial class Iox2NativeMethods
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void iox2_listener_drop(IntPtr listener_handle);
 
-    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_try_wait_one(
-        ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one);
+    /// <summary>
+    /// Called once per activated event id; <c>event_id_ptr</c> points to an <see cref="iox2_event_id_t"/>.
+    /// </summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void iox2_listener_wait_all_callback(
+        IntPtr event_id_ptr,
+        ulong count,
+        IntPtr callback_context);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_timed_wait_one(
+    internal static extern int iox2_listener_try_wait(
         ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one,
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int iox2_listener_timed_wait(
+        ref IntPtr listener_handle,
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context,
         ulong seconds,
         uint nanoseconds);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_blocking_wait_one(
+    internal static extern int iox2_listener_blocking_wait(
         ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one);
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context);
 
     // ========================================
     // Service Builder Request Response API
