@@ -37,7 +37,12 @@ public enum NodeWaitResult
     /// <summary>
     /// A termination request was received.
     /// </summary>
-    TerminationRequest
+    TerminationRequest,
+
+    /// <summary>
+    /// The wait failed because of an internal error.
+    /// </summary>
+    InternalError
 }
 
 /// <summary>
@@ -69,19 +74,18 @@ public sealed class Node : IDisposable
 
             // Read the basic fields directly from memory without creating the full struct
             // to avoid issues with the union in iox2_static_config_t.
-            byte[] id = new byte[Iox2NativeMethods.IOX2_SERVICE_HASH_LENGTH];
-            byte[] name = new byte[Iox2NativeMethods.IOX2_SERVICE_NAME_LENGTH];
+            const int idLength = Iox2NativeMethods.IOX2_SERVICE_HASH_LENGTH_NULL_TERMINATED;
+            const int nameLength = Iox2NativeMethods.IOX2_SERVICE_NAME_LENGTH;
+            // The messaging pattern is a C enum following the two char arrays,
+            // so it starts at the next int-aligned offset.
+            const int patternOffset = (idLength + nameLength + sizeof(int) - 1) / sizeof(int) * sizeof(int);
 
-            // Read the id array.
-            Marshal.Copy(configPtr, id, 0, Iox2NativeMethods.IOX2_SERVICE_HASH_LENGTH);
+            byte[] id = new byte[idLength];
+            byte[] name = new byte[nameLength];
 
-            // Read the name array (offset by id size).
-            IntPtr namePtr = IntPtr.Add(configPtr, Iox2NativeMethods.IOX2_SERVICE_HASH_LENGTH);
-            Marshal.Copy(namePtr, name, 0, Iox2NativeMethods.IOX2_SERVICE_NAME_LENGTH);
-
-            // Read the messaging pattern (offset by id + name).
-            IntPtr patternPtr = IntPtr.Add(configPtr, Iox2NativeMethods.IOX2_SERVICE_HASH_LENGTH + Iox2NativeMethods.IOX2_SERVICE_NAME_LENGTH);
-            var messagingPattern = (Iox2NativeMethods.iox2_messaging_pattern_e)Marshal.ReadInt32(patternPtr);
+            Marshal.Copy(configPtr, id, 0, idLength);
+            Marshal.Copy(IntPtr.Add(configPtr, idLength), name, 0, nameLength);
+            var messagingPattern = (Iox2NativeMethods.iox2_messaging_pattern_e)Marshal.ReadInt32(configPtr, patternOffset);
 
             // Create a simplified service config without the problematic union.
             list.Add(new ServiceStaticConfig(id, name, messagingPattern));
@@ -139,7 +143,7 @@ public sealed class Node : IDisposable
     /// This is the recommended way to wait in a loop instead of Thread.Sleep.
     /// </summary>
     /// <param name="cycleTime">The duration to wait.</param>
-    /// <returns>A result indicating whether the wait completed successfully or was interrupted.</returns>
+    /// <returns>A result indicating whether the wait completed successfully, was interrupted, or failed.</returns>
     public NodeWaitResult Wait(TimeSpan cycleTime)
     {
         ThrowIfDisposed();
@@ -155,12 +159,16 @@ public sealed class Node : IDisposable
             return NodeWaitResult.Ok;
         }
 
-        var errorCode = (Iox2NativeMethods.iox2_node_wait_failure_e)result;
-        return errorCode switch
+        return MapWaitFailure(result);
+    }
+
+    internal static NodeWaitResult MapWaitFailure(int errorCode)
+    {
+        return (Iox2NativeMethods.iox2_node_wait_failure_e)errorCode switch
         {
             Iox2NativeMethods.iox2_node_wait_failure_e.INTERRUPT => NodeWaitResult.Interrupt,
             Iox2NativeMethods.iox2_node_wait_failure_e.TERMINATION_REQUEST => NodeWaitResult.TerminationRequest,
-            _ => NodeWaitResult.Interrupt
+            _ => NodeWaitResult.InternalError
         };
     }
 

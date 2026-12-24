@@ -90,6 +90,8 @@ public sealed class Notifier : IDisposable
                         "Missed deadline while trying to notify",
                     Native.Iox2NativeMethods.iox2_notifier_notify_error_e.UNABLE_TO_ACQUIRE_ELAPSED_TIME =>
                         "Unable to acquire elapsed time",
+                    Native.Iox2NativeMethods.iox2_notifier_notify_error_e.INVALID_LISTENER_KEY =>
+                        "Invalid listener key",
                     _ => $"Unknown error code: {result}"
                 };
                 return Result<Unit, Iox2Error>.Err(new ErrorHandling.NotifyError(eventId, details));
