@@ -142,6 +142,10 @@ public sealed class WaitSet : IDisposable
     /// </summary>
     /// <param name="listener">The listener to attach.</param>
     /// <returns>Result containing the guard on success, or an error.</returns>
+    /// <remarks>
+    /// Dispose the returned guard and this WaitSet before the listener: first the guard, then
+    /// the WaitSet, then the listener. Otherwise the native library can abort the process.
+    /// </remarks>
     public Result<WaitSetGuard, Iox2Error> AttachNotification(Listener listener)
     {
         ThrowIfDisposed();
@@ -179,6 +183,10 @@ public sealed class WaitSet : IDisposable
     /// <param name="listener">The listener to attach.</param>
     /// <param name="deadline">The deadline duration.</param>
     /// <returns>Result containing the guard on success, or an error.</returns>
+    /// <remarks>
+    /// Dispose the returned guard and this WaitSet before the listener: first the guard, then
+    /// the WaitSet, then the listener. Otherwise the native library can abort the process.
+    /// </remarks>
     public Result<WaitSetGuard, Iox2Error> AttachDeadline(Listener listener, TimeSpan deadline)
     {
         ThrowIfDisposed();
@@ -344,7 +352,7 @@ public sealed class WaitSet : IDisposable
 
     /// <summary>
     /// Provides a modern, async-friendly way to process WaitSet events using IAsyncEnumerable.
-    /// This method eliminates the busy-loop pitfall by correctly handling event consumption internally.
+    /// The events of attached listeners are not consumed; drain them as in the example below.
     /// </summary>
     /// <param name="cancellationToken">Optional cancellation token to stop event processing.</param>
     /// <returns>An async enumerable stream of WaitSet events.</returns>
@@ -352,7 +360,6 @@ public sealed class WaitSet : IDisposable
     /// <para>
     /// This is the recommended way to process WaitSet events in modern C# code. It provides:
     /// <list type="bullet">
-    /// <item>Automatic event consumption (no busy-loop risk)</item>
     /// <item>Clean, idiomatic async/await syntax with 'await foreach'</item>
     /// <item>Integration with async LINQ operators (System.Linq.Async)</item>
     /// <item>Proper cancellation support</item>

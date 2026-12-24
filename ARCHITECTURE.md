@@ -245,13 +245,17 @@ while (true)
 }
 
 // ✅ Efficient WaitSet
-using var waitset = WaitSetBuilder.New().Create().Unwrap();
+using var waitset = node.WaitSetBuilder().Create().Unwrap();
 using var guard = waitset.AttachNotification(listener).Unwrap();
 
 waitset.WaitAndProcess((id) => {
     if (id.HasEventFrom(guard))
     {
-        // Process events...
+        // Drain the listener
+        while (listener.TryWait().Unwrap() is { } eventId)
+        {
+            Console.WriteLine(eventId);
+        }
     }
     return CallbackProgression.Continue;
 });

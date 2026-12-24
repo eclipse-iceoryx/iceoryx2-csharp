@@ -93,11 +93,29 @@ using var subscription = listener.AsObservable(
 
 **Characteristics:**
 
-* ✅ **Zero polling** - OS wakes thread only on events (epoll/kqueue)
+* ✅ **Event-driven** - events wake the thread through epoll/kqueue
 * ✅ **Low latency** - immediate wake-up when events arrive
-* ✅ **Low CPU** - thread sleeps until events
+* ✅ **Low CPU** - an idle stream only wakes every 100 ms to check for
+  cancellation
 * ✅ **Deadline support** - optional timeout for event arrival
 * ✅ **Production-ready** for event-driven architectures
+
+**Behavior of the Listener streams:**
+
+* Every notification is delivered: an ID notified N times arrives N times.
+* `AsObservable` calls the observer on a background thread. A failure to
+  receive, or an exception thrown by `OnNext`, ends the stream through
+  `OnError`. Rx operators unsubscribe before they pass the exception on, so
+  only a direct subscriber sees it in `OnError`.
+* `AsAsyncEnumerable` blocks the consuming thread while no events arrive. It
+  throws `InvalidOperationException` when waiting or receiving fails.
+* Cancelling the token ends the stream normally.
+* The streams do not handle `SIGINT` or `SIGTERM`.
+* Dispose the subscription or enumeration before the listener. Disposing a
+  subscription can block for up to 1 second. If it is disposed from inside
+  `OnNext`, or `OnNext` takes longer than that, `Dispose` returns while the
+  background thread is still running; keep the listener alive until `OnNext` has
+  returned.
 
 ### Architecture: Pub/Sub vs. Event System
 
@@ -367,7 +385,7 @@ Converts a Subscriber into an `IAsyncEnumerable<T>` stream.
 
 ### Polling vs. Event-Driven
 
-⚠️ **Important**: The Reactive Extensions are **polling-based**, not truly
+⚠️ **Important**: The `Subscriber` extensions are **polling-based**, not truly
 event-driven. The `AsObservable<T>()` and `AsAsyncEnumerable<T>()` methods
 poll the subscriber with `Task.Delay()` between checks.
 

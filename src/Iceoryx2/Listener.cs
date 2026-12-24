@@ -74,7 +74,9 @@ public sealed class Listener : IDisposable
     /// again for events that are already buffered here.
     /// <para>
     /// If another thread is currently waiting on this listener and nothing is buffered,
-    /// this method returns null instead of waiting for that thread.
+    /// this method returns null instead of waiting for that thread. The events which that
+    /// thread buffers do not wake a <see cref="WaitSet"/>, so do not combine a WaitSet with
+    /// other threads waiting on the same listener.
     /// </para>
     /// </remarks>
     /// <returns>

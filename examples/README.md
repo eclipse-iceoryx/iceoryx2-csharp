@@ -287,7 +287,7 @@ using var listener1 = service1.CreateListener().Unwrap();
 using var listener2 = service2.CreateListener().Unwrap();
 
 // Create WaitSet with signal handling
-using var waitset = WaitSetBuilder.New()
+using var waitset = node.WaitSetBuilder()
     .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
     .Create()
     .Unwrap();
@@ -322,13 +322,20 @@ CallbackProgression OnEvent(WaitSetAttachmentId attachmentId)
 waitset.WaitAndProcess(OnEvent);
 ```
 
+### Disposal Order
+
+Dispose the guard and the `WaitSet` before the attached listener: first the
+guard, then the `WaitSet`, then the listener. Otherwise the native library can
+abort the process. `using` declarations in the order listener, `WaitSet`, guard,
+as above, do this.
+
 ### Critical Pattern: Consume All Events
 
 The WaitSet wakes when events are available. You **must consume ALL pending
 events** in your callback:
 
 ```csharp
-// ❌ WRONG: Only consumes one event - causes busy loop!
+// ❌ WRONG: Only consumes one event - the others stay buffered!
 if (attachmentId.HasEventFrom(guard))
 {
     var eventId = listener.TryWait().Unwrap();
@@ -351,8 +358,13 @@ if (attachmentId.HasEventFrom(guard))
 }
 ```
 
-If events aren't fully consumed, the file descriptor remains ready and
-the WaitSet immediately wakes again, creating a CPU-burning busy loop.
+A wait drains all pending notifications into the `Listener` object. The WaitSet
+does not wake again for events which are buffered there, so events you do not
+consume stay unprocessed until the next notification arrives.
+
+Do not combine a WaitSet with other threads waiting on the same listener: while
+such a thread waits, `TryWait()` returns null, and the events which that thread
+buffers do not wake the WaitSet.
 
 ## Request-Response Pattern (RPC)
 

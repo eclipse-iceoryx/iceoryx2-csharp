@@ -38,10 +38,20 @@ public static class ListenerExtensions
     /// <param name="cancellationToken">Optional cancellation token to stop the observable stream</param>
     /// <returns>An IObservable&lt;EventId&gt; that emits received event IDs using event-driven WaitSet</returns>
     /// <remarks>
+    /// <para>
     /// The events are received and the observer is called on a background thread. Dispose the
     /// subscription before the listener. Disposing can block for up to 1 second while that
-    /// thread finishes; it does not block when called from inside the observer. A failure to
-    /// receive, or an exception thrown by OnNext, ends the stream through OnError.
+    /// thread finishes.
+    /// </para>
+    /// <para>
+    /// Disposing from inside OnNext does not wait: it returns before the thread has finished,
+    /// so the listener must stay alive until the thread has left OnNext.
+    /// </para>
+    /// <para>
+    /// A failure to receive, or an exception thrown by OnNext, ends the stream through
+    /// OnError. An exception thrown by OnNext reaches OnError only for a direct subscriber,
+    /// because Rx operators unsubscribe first.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>

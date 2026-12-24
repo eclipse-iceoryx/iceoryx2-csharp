@@ -27,27 +27,19 @@ The example consists of two programs:
 
 ### Critical Pattern: Event Consumption
 
-The callback **must consume ALL pending events** to avoid busy loops:
+The callback **must consume ALL pending events**:
 
 ```csharp
-do
+while (listener.TryWait().Unwrap() is { } eventId)
 {
-    var eventOpt = listener.TryWaitOne();
-    if (eventOpt.HasValue)
-    {
-        // Process event
-        Console.WriteLine($"Event: {eventOpt.Value}");
-    }
-    else
-    {
-        break; // No more events
-    }
-} while (true);
+    // Process event
+    Console.WriteLine($"Event: {eventId}");
+}
 ```
 
-**Why?** The WaitSet wakes when data is available. If events aren't consumed,
-the file descriptor remains ready and the WaitSet immediately wakes again,
-creating a busy loop.
+**Why?** A wait drains all pending notifications into the `Listener` object. The
+WaitSet does not wake again for events which are buffered there, so they stay
+unprocessed until the next notification arrives.
 
 ## Building
 
@@ -112,14 +104,18 @@ Output (in Terminal 3):
 
 The waiter uses `SignalHandlingMode.TerminationAndInterrupt` to handle:
 
-* `SIGTERM` (Ctrl+C on Unix/Linux/macOS)
-* `SIGINT` (interrupt signal)
+* `SIGTERM` (termination request)
+* `SIGINT` (interrupt signal, Ctrl+C)
+
+The native library can only switch signal handling on or off: `Termination` and
+`Interrupt` behave the same as `TerminationAndInterrupt`, and `Disabled`
+switches it off.
 
 Press Ctrl+C to gracefully shut down:
 
 ```text
 ^C
-WaitSet completed with result: TerminationRequest
+WaitSet completed with result: Ok(Interrupt)
 ```
 
 ## Architecture
@@ -154,7 +150,9 @@ WaitSet completed with result: TerminationRequest
 ### Creating a WaitSet with Async Pattern
 
 ```csharp
-var waitset = WaitSetBuilder.New()
+var node = NodeBuilder.New().Create().Expect("Failed to create node");
+
+var waitset = node.WaitSetBuilder()
     .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
     .Create()
     .Expect("Failed to create WaitSet");
@@ -183,9 +181,11 @@ CallbackProgression OnEvent(WaitSetAttachmentId attachmentId)
 {
     if (attachmentId.HasEventFrom(guard))
     {
-        // Process events from this guard
-        var eventResult = listener.TryWait();
-        // ...
+        // Consume all events of this listener
+        while (listener.TryWait().Unwrap() is { } eventId)
+        {
+            // ...
+        }
     }
     return CallbackProgression.Continue; // or Stop
 }
@@ -252,10 +252,14 @@ No code changes needed - it just works!
 All resources use RAII patterns with `IDisposable`:
 
 ```csharp
-using var waitset = WaitSetBuilder.New().Create().Expect("...");
+using var waitset = node.WaitSetBuilder().Create().Expect("...");
 using var guard = waitset.AttachNotification(listener).Expect("...");
 // Automatic cleanup on scope exit
 ```
+
+Dispose the guard and the `WaitSet` before the attached listener, otherwise the
+native library can abort the process. The `using` declarations above do this if
+the listener is declared before them.
 
 ## Performance
 
