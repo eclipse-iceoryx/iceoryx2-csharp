@@ -96,7 +96,7 @@ class Program
             .Expect($"Failed to create listener for '{serviceName2}'");
 
         // Create WaitSet with signal handling for graceful shutdown
-        var waitset = WaitSetBuilder.New()
+        var waitset = node.WaitSetBuilder()
             .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
             .Create()
             .Expect("Failed to create WaitSet");

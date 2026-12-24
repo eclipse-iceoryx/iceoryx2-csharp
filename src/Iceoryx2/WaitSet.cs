@@ -119,7 +119,9 @@ public sealed class WaitSet : IDisposable
     }
 
     /// <summary>
-    /// Returns the signal handling mode configured for this WaitSet.
+    /// Returns the signal handling mode configured for this WaitSet: either
+    /// <see cref="Iceoryx2.SignalHandlingMode.TerminationAndInterrupt"/> or
+    /// <see cref="Iceoryx2.SignalHandlingMode.Disabled"/>.
     /// </summary>
     public SignalHandlingMode SignalHandlingMode
     {
@@ -128,7 +130,9 @@ public sealed class WaitSet : IDisposable
             ThrowIfDisposed();
             var handle = _handle.DangerousGetHandle();
             var mode = Native.Iox2NativeMethods.iox2_waitset_signal_handling_mode(ref handle);
-            return (SignalHandlingMode)mode;
+            return mode == Native.Iox2NativeMethods.iox2_signal_handling_mode_e.DISABLED
+                ? SignalHandlingMode.Disabled
+                : SignalHandlingMode.TerminationAndInterrupt;
         }
     }
 
@@ -364,13 +368,18 @@ public sealed class WaitSet : IDisposable
     /// {
     ///     if (evt.IsFrom(guard1))
     ///     {
-    ///         var eventId = listener1.TryWait().Unwrap();
-    ///         Console.WriteLine($"Listener 1: Event {eventId}");
+    ///         // Drain: the WaitSet does not wake again for events the listener has buffered.
+    ///         while (listener1.TryWait().Unwrap() is EventId eventId)
+    ///         {
+    ///             Console.WriteLine($"Listener 1: Event {eventId}");
+    ///         }
     ///     }
     ///     else if (evt.IsFrom(guard2))
     ///     {
-    ///         var eventId = listener2.TryWait().Unwrap();
-    ///         Console.WriteLine($"Listener 2: Event {eventId}");
+    ///         while (listener2.TryWait().Unwrap() is EventId eventId)
+    ///         {
+    ///             Console.WriteLine($"Listener 2: Event {eventId}");
+    ///         }
     ///     }
     /// }
     /// </code>

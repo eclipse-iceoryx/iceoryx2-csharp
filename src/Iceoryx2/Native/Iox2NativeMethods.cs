@@ -1241,10 +1241,8 @@ internal static partial class Iox2NativeMethods
 
     internal enum iox2_signal_handling_mode_e
     {
-        DISABLED = 0,
-        TERMINATION = 1,
-        INTERRUPT = 2,
-        TERMINATION_AND_INTERRUPT = 3
+        HANDLE_TERMINATION_REQUESTS = IOX2_OK + 1,
+        DISABLED = IOX2_OK + 2
     }
 
     internal enum iox2_callback_progression_e
@@ -1298,9 +1296,9 @@ internal static partial class Iox2NativeMethods
     // ========================================
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern void iox2_waitset_builder_new(
-        IntPtr struct_ptr,
-        out IntPtr handle_ptr);
+    internal static extern IntPtr iox2_node_waitset_builder(
+        ref IntPtr node_handle,
+        IntPtr waitset_builder_struct_ptr);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void iox2_waitset_builder_drop(IntPtr handle);
@@ -1308,7 +1306,6 @@ internal static partial class Iox2NativeMethods
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int iox2_waitset_builder_create(
         IntPtr builder_handle,
-        iox2_service_type_e service_type,
         IntPtr struct_ptr,
         out IntPtr waitset_handle);
 

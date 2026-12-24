@@ -16,29 +16,21 @@ using System;
 namespace Iceoryx2;
 
 /// <summary>
-/// Builder for creating a WaitSet.
+/// Builder for creating a WaitSet. Obtained from <see cref="Node.WaitSetBuilder"/>.
 /// </summary>
 public sealed class WaitSetBuilder : IDisposable
 {
     private SafeWaitSetBuilderHandle _handle;
     private bool _disposed;
 
-    private WaitSetBuilder(SafeWaitSetBuilderHandle handle)
+    internal WaitSetBuilder(Node node)
     {
-        _handle = handle;
-    }
-
-    /// <summary>
-    /// Creates a new WaitSetBuilder.
-    /// </summary>
-    /// <returns>A new WaitSetBuilder instance.</returns>
-    public static WaitSetBuilder New()
-    {
-        Native.Iox2NativeMethods.iox2_waitset_builder_new(IntPtr.Zero, out var handle);
+        var nodeHandle = node._handle.DangerousGetHandle();
+        var handle = Native.Iox2NativeMethods.iox2_node_waitset_builder(ref nodeHandle, IntPtr.Zero);
         if (handle == IntPtr.Zero)
             throw new InvalidOperationException("Failed to create WaitSetBuilder");
 
-        return new WaitSetBuilder(new SafeWaitSetBuilderHandle(handle));
+        _handle = new SafeWaitSetBuilderHandle(handle);
     }
 
     /// <summary>
@@ -47,6 +39,7 @@ public sealed class WaitSetBuilder : IDisposable
     /// </summary>
     /// <param name="mode">The signal handling mode.</param>
     /// <returns>This builder for method chaining.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The mode is not a defined value.</exception>
     public WaitSetBuilder SignalHandling(SignalHandlingMode mode)
     {
         ThrowIfDisposed();
@@ -54,37 +47,36 @@ public sealed class WaitSetBuilder : IDisposable
         var handlePtr = _handle.DangerousGetHandle();
         Native.Iox2NativeMethods.iox2_waitset_builder_set_signal_handling_mode(
             ref handlePtr,
-            (Native.Iox2NativeMethods.iox2_signal_handling_mode_e)mode);
+            ToNative(mode));
 
         return this;
     }
 
+    internal static Native.Iox2NativeMethods.iox2_signal_handling_mode_e ToNative(SignalHandlingMode mode)
+    {
+        return mode switch
+        {
+            SignalHandlingMode.Disabled => Native.Iox2NativeMethods.iox2_signal_handling_mode_e.DISABLED,
+            SignalHandlingMode.Termination or
+            SignalHandlingMode.Interrupt or
+            SignalHandlingMode.TerminationAndInterrupt =>
+                Native.Iox2NativeMethods.iox2_signal_handling_mode_e.HANDLE_TERMINATION_REQUESTS,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown signal handling mode")
+        };
+    }
+
     /// <summary>
-    /// Creates the WaitSet for IPC services (default).
+    /// Creates the WaitSet. Its service type is the one of the node which created this builder.
+    /// The builder is consumed by this call.
     /// </summary>
     /// <returns>Result containing the WaitSet on success, or an error.</returns>
     public Result<WaitSet, Iox2Error> Create()
-    {
-        return CreateInternal(Native.Iox2NativeMethods.iox2_service_type_e.IPC);
-    }
-
-    /// <summary>
-    /// Creates the WaitSet for Local services.
-    /// </summary>
-    /// <returns>Result containing the WaitSet on success, or an error.</returns>
-    public Result<WaitSet, Iox2Error> CreateLocal()
-    {
-        return CreateInternal(Native.Iox2NativeMethods.iox2_service_type_e.LOCAL);
-    }
-
-    private Result<WaitSet, Iox2Error> CreateInternal(Native.Iox2NativeMethods.iox2_service_type_e serviceType)
     {
         ThrowIfDisposed();
 
         var handlePtr = _handle.DangerousGetHandle();
         var result = Native.Iox2NativeMethods.iox2_waitset_builder_create(
             handlePtr,
-            serviceType,
             IntPtr.Zero,
             out var waitsetHandle);
 

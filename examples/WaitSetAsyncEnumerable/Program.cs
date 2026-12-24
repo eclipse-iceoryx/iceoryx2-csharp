@@ -48,7 +48,7 @@ class Program
         var notifier2 = service2.CreateNotifier().Expect("Failed to create notifier 2");
 
         // Create WaitSet
-        using var waitSet = WaitSetBuilder.New()
+        using var waitSet = node.WaitSetBuilder()
             .Create()
             .Expect("Failed to create WaitSet");
 

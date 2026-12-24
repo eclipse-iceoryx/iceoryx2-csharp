@@ -202,7 +202,7 @@ class Program
             .ToArray();
 
         // Create WaitSet
-        var waitSet = WaitSetBuilder.New()
+        var waitSet = node.WaitSetBuilder()
             .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
             .Create()
             .Expect("Failed to create WaitSet");

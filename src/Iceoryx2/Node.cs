@@ -139,6 +139,15 @@ public sealed class Node : IDisposable
     }
 
     /// <summary>
+    /// Creates a builder for a WaitSet with the service type of this node.
+    /// </summary>
+    public WaitSetBuilder WaitSetBuilder()
+    {
+        ThrowIfDisposed();
+        return new WaitSetBuilder(this);
+    }
+
+    /// <summary>
     /// Waits for the specified duration while handling system signals properly.
     /// This is the recommended way to wait in a loop instead of Thread.Sleep.
     /// </summary>
