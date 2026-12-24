@@ -16,10 +16,23 @@ namespace Iceoryx2;
 /// Defines how the WaitSet handles POSIX signals (SIGTERM, SIGINT).
 /// </summary>
 /// <remarks>
+/// <para>
 /// The native library only knows whether termination requests are handled or not. It does not
 /// distinguish <see cref="Termination"/>, <see cref="Interrupt"/> and
 /// <see cref="TerminationAndInterrupt"/>: each of them handles both signals, and
 /// <see cref="WaitSet.SignalHandlingMode"/> reports <see cref="TerminationAndInterrupt"/>.
+/// </para>
+/// <para>
+/// A WaitSet which handles signals consumes them, so <see cref="System.Console.CancelKeyPress"/>
+/// does not fire.
+/// </para>
+/// <para>
+/// A signal usually interrupts only the main thread. A wait without a timeout on another
+/// thread, which includes <see cref="WaitSet.Events(System.Threading.CancellationToken)"/>,
+/// notices the signal only when the next event arrives. Wait on the main thread, or call
+/// <see cref="WaitSet.WaitAndProcessOnce(System.Func{WaitSetAttachmentId, CallbackProgression}, System.TimeSpan)"/>
+/// in a loop.
+/// </para>
 /// </remarks>
 public enum SignalHandlingMode
 {

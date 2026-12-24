@@ -64,7 +64,7 @@ public class ServiceDiscoveryTests
             // Create a test service
             var service = serviceNode.ServiceBuilder()
                 .PublishSubscribe<int>()
-                .Open("test_discovery_service")
+                .Open($"test_discovery_service_{Guid.NewGuid():N}")
                 .Expect("Failed to create test service");
 
             try
@@ -112,7 +112,7 @@ public class ServiceDiscoveryTests
             // Create a pub/sub service
             var service = serviceNode.ServiceBuilder()
                 .PublishSubscribe<int>()
-                .Open("test_config_service")
+                .Open($"test_config_service_{Guid.NewGuid():N}")
                 .Expect("Failed to create service");
 
             try

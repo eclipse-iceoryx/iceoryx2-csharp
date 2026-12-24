@@ -12,26 +12,6 @@
 
 using Iceoryx2;
 
-// TODO(@patdhlk): cleanup example
-class CallbackContext : IDisposable
-{
-    public WaitSetGuard[] Guards { get; set; } = Array.Empty<WaitSetGuard>();
-    public Listener[] Listeners { get; set; } = Array.Empty<Listener>();
-    public string[] ServiceNames { get; set; } = Array.Empty<string>();
-
-    public void Dispose()
-    {
-        foreach (var guard in Guards)
-        {
-            guard.Dispose();
-        }
-        foreach (var listener in Listeners)
-        {
-            listener.Dispose();
-        }
-    }
-}
-
 class Program
 {
     static async Task<int> Main(string[] args)
@@ -48,7 +28,7 @@ class Program
 
         if (command == "wait")
         {
-            return await RunWaiterAsync(args.Skip(1).ToArray());
+            return RunWaiter(args.Skip(1).ToArray());
         }
         else if (command == "notify")
         {
@@ -62,7 +42,7 @@ class Program
         }
     }
 
-    static async Task<int> RunWaiterAsync(string[] args)
+    static int RunWaiter(string[] args)
     {
         if (args.Length != 2)
         {
@@ -73,71 +53,69 @@ class Program
         var serviceName1 = args[0];
         var serviceName2 = args[1];
 
-        // Create node
-        var node = NodeBuilder.New().Create().Expect("Failed to create node");
+        // The using declarations dispose in reverse order: guards, WaitSet, listeners, services,
+        // node. The guards and the WaitSet must go before the listeners, otherwise the native
+        // library can abort the process.
+        using var node = NodeBuilder.New().Create().Expect("Failed to create node");
 
         // Create first event service
-        var service1 = node.ServiceBuilder()
+        using var service1 = node.ServiceBuilder()
             .Event()
             .Open(serviceName1)
             .Expect($"Failed to create service '{serviceName1}'");
 
         // Create second event service
-        var service2 = node.ServiceBuilder()
+        using var service2 = node.ServiceBuilder()
             .Event()
             .Open(serviceName2)
             .Expect($"Failed to create service '{serviceName2}'");
 
         // Create listeners
-        var listener1 = service1.CreateListener()
+        using var listener1 = service1.CreateListener()
             .Expect($"Failed to create listener for '{serviceName1}'");
 
-        var listener2 = service2.CreateListener()
+        using var listener2 = service2.CreateListener()
             .Expect($"Failed to create listener for '{serviceName2}'");
 
         // Create WaitSet with signal handling for graceful shutdown
-        var waitset = node.WaitSetBuilder()
+        using var waitset = node.WaitSetBuilder()
             .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
             .Create()
             .Expect("Failed to create WaitSet");
 
         // Attach listeners to WaitSet
         Console.WriteLine("Attaching listeners to WaitSet...");
-        var guard1 = waitset.AttachNotification(listener1).Expect($"Failed to attach listener for '{serviceName1}'");
+        using var guard1 = waitset.AttachNotification(listener1).Expect($"Failed to attach listener for '{serviceName1}'");
         Console.WriteLine($"✓ Attached listener for service '{serviceName1}'");
 
-        var guard2 = waitset.AttachNotification(listener2).Expect($"Failed to attach listener for '{serviceName2}'");
+        using var guard2 = waitset.AttachNotification(listener2).Expect($"Failed to attach listener for '{serviceName2}'");
         Console.WriteLine($"✓ Attached listener for service '{serviceName2}'");
 
-        using var context = new CallbackContext
-        {
-            Guards = new WaitSetGuard[] { guard1, guard2 },
-            Listeners = new Listener[] { listener1, listener2 },
-            ServiceNames = new string[] { serviceName1, serviceName2 }
-        };
+        var guards = new[] { guard1, guard2 };
+        var listeners = new[] { listener1, listener2 };
+        var serviceNames = new[] { serviceName1, serviceName2 };
 
         Console.WriteLine($"Waiting on services: '{serviceName1}' and '{serviceName2}'");
 
         // Event processing callback
         CallbackProgression OnEvent(WaitSetAttachmentId attachmentId)
         {
-            for (int i = 0; i < context.Guards.Length; i++)
+            for (int i = 0; i < guards.Length; i++)
             {
-                if (attachmentId.HasEventFrom(context.Guards[i]))
+                if (attachmentId.HasEventFrom(guards[i]))
                 {
-                    // CRITICAL: Consume ALL pending events to avoid busy loop
-                    // The WaitSet wakes up when there is pending data. If we don't consume all events,
-                    // the file descriptor remains ready and we'll immediately wake again.
+                    // CRITICAL: Consume ALL pending events. The first TryWait() moves them into
+                    // the listener, and the WaitSet does not wake again for events buffered there.
                     while (true)
                     {
-                        var eventResult = context.Listeners[i].TryWait();
+                        var eventResult = listeners[i].TryWait();
                         if (eventResult.IsOk)
                         {
                             var eventIdOpt = eventResult.Unwrap();
                             if (eventIdOpt.HasValue)
                             {
                                 var eventId = eventIdOpt.Value;
-                                Console.WriteLine($"[service: '{context.ServiceNames[i]}'] event received with id: {eventId.Value}");
+                                Console.WriteLine($"[service: '{serviceNames[i]}'] event received with id: {eventId.Value}");
                             }
                             else
                             {
@@ -158,23 +136,19 @@ class Program
             return CallbackProgression.Continue;
         }
 
-        // Run event loop asynchronously in background task
-        var waitTask = Task.Run(() => waitset.WaitAndProcess(OnEvent));
-
-        // Wait for completion
-        var result = await waitTask;
+        // Run the event loop on the main thread. The timeout bounds how long a signal can go
+        // unnoticed if it does not interrupt the wait. An interrupted wait is just repeated: after
+        // SIGINT or SIGTERM the next call returns TerminationRequest.
+        Result<WaitSetRunResult, Iox2Error> result;
+        do
+        {
+            result = waitset.WaitAndProcessOnce(OnEvent, TimeSpan.FromMilliseconds(100));
+        }
+        while (result.IsOk && result.Unwrap() is (WaitSetRunResult.AllEventsHandled or WaitSetRunResult.Interrupt));
 
         Console.WriteLine($"WaitSet completed with result: {result}");
 
-        // Cleanup
-        waitset.Dispose();
-        listener2.Dispose();
-        listener1.Dispose();
-        service2.Dispose();
-        service1.Dispose();
-        node.Dispose();
-
-        return 0;
+        return result.IsOk ? 0 : 1;
     }
 
     static async Task<int> RunNotifierAsync(string[] args)

@@ -52,10 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the process once the listener was disposed
   [#22](https://github.com/eclipse-iceoryx/iceoryx2-csharp/issues/22)
 * Fix `AsObservable` consuming and dropping events after unsubscribing, and
-  report exceptions thrown by `OnNext` through `OnError` instead of losing them
+  report exceptions thrown by `OnNext` through `OnError` instead of losing them.
+  Only a direct subscriber gets them, because Rx operators unsubscribe first
   [#22](https://github.com/eclipse-iceoryx/iceoryx2-csharp/issues/22)
 * Fix cancellation not ending an `AsAsyncEnumerable` enumeration while no events
   arrive
+  [#22](https://github.com/eclipse-iceoryx/iceoryx2-csharp/issues/22)
+* Fix the `Listener` streams of `Iceoryx2.Reactive` taking over `SIGINT` and
+  `SIGTERM`, so that the application did not see them
   [#22](https://github.com/eclipse-iceoryx/iceoryx2-csharp/issues/22)
 
 ### Refactoring
@@ -116,11 +120,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     }
     ```
 
-1. `SignalHandlingMode.Interrupt` now enables signal handling; it effectively
-   disabled it before. The native library can only switch signal handling on or
-   off, so `Termination`, `Interrupt` and `TerminationAndInterrupt` behave the
-   same, and `WaitSet.SignalHandlingMode` returns `TerminationAndInterrupt` or
-   `Disabled`. Use `Disabled` if the WaitSet must not handle signals.
+1. `SignalHandlingMode.Interrupt` and `TerminationAndInterrupt` now enable
+   signal handling. Before, `Interrupt` disabled it, and
+   `TerminationAndInterrupt` and `Disabled` were sent as values which the native
+   library does not define; `TerminationAndInterrupt` was in effect off. The
+   native library can only switch signal handling on or off, so `Termination`,
+   `Interrupt` and `TerminationAndInterrupt` behave the same, and
+   `WaitSet.SignalHandlingMode` returns `TerminationAndInterrupt` or `Disabled`.
+   Use `Disabled` if the WaitSet must not handle signals.
 
 1. `AsAsyncEnumerable` throws `InvalidOperationException` when waiting for or
    receiving an event fails, instead of ending the enumeration quietly.
@@ -131,7 +138,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 1. All processes which communicate with each other must use the same iceoryx2
    version. Do not mix processes on v0.11.0 with processes on older versions on
-   one host.
+   one host. Service files left behind by an older version, by default in
+   `/tmp/iceoryx2` on Linux and macOS and in `C:\Temp\iceoryx2` on Windows, make
+   service creation fail; remove them after all processes using them have
+   stopped.
 
 ---
 

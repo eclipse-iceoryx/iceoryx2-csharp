@@ -301,7 +301,8 @@ CallbackProgression OnEvent(WaitSetAttachmentId attachmentId)
 {
     if (attachmentId.HasEventFrom(guard1))
     {
-        // CRITICAL: Consume ALL pending events to avoid busy loop
+        // CRITICAL: Consume ALL pending events, the WaitSet does not wake again
+        // for events which the listener has buffered
         while (listener1.TryWait().Unwrap() is { } eventId)
         {
             Console.WriteLine($"Service 1 event: {eventId.Value}");
@@ -318,7 +319,8 @@ CallbackProgression OnEvent(WaitSetAttachmentId attachmentId)
     return CallbackProgression.Continue;
 }
 
-// Run event loop (blocks until signal received)
+// Run event loop on the main thread (blocks until a signal is received). On another
+// thread a signal is usually noticed only when the next event arrives.
 waitset.WaitAndProcess(OnEvent);
 ```
 
@@ -360,7 +362,9 @@ if (attachmentId.HasEventFrom(guard))
 
 A wait drains all pending notifications into the `Listener` object. The WaitSet
 does not wake again for events which are buffered there, so events you do not
-consume stay unprocessed until the next notification arrives.
+consume stay unprocessed until the next notification arrives. This holds only
+once `TryWait()` has been called: a callback which never calls it is woken again
+and again.
 
 Do not combine a WaitSet with other threads waiting on the same listener: while
 such a thread waits, `TryWait()` returns null, and the events which that thread
@@ -1139,7 +1143,7 @@ Demonstrates efficient event multiplexing using WaitSet:
 * Monitor multiple event services in a single wait call
 * Uses OS-level primitives (epoll/kqueue) for efficient waiting
 * Signal handling for graceful shutdown (Ctrl+C)
-* Shows proper event consumption pattern to avoid busy loops
+* Shows how to consume all pending events of a listener
 
 **Run with:**
 

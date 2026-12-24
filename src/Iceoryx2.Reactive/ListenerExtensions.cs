@@ -40,12 +40,13 @@ public static class ListenerExtensions
     /// <remarks>
     /// <para>
     /// The events are received and the observer is called on a background thread. Dispose the
-    /// subscription before the listener. Disposing can block for up to 1 second while that
-    /// thread finishes.
+    /// subscription before the listener. Disposing waits up to 1 second for that thread to
+    /// finish.
     /// </para>
     /// <para>
-    /// Disposing from inside OnNext does not wait: it returns before the thread has finished,
-    /// so the listener must stay alive until the thread has left OnNext.
+    /// Dispose returns while the thread is still running if OnNext takes longer than that, or
+    /// if it is called from inside OnNext. The listener must then stay alive until OnNext has
+    /// returned.
     /// </para>
     /// <para>
     /// A failure to receive, or an exception thrown by OnNext, ends the stream through

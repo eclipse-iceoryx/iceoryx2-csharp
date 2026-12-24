@@ -246,43 +246,34 @@ using var subscription = subscriber.AsObservable<MyData>()
 Console.ReadKey();
 ```
 
-### Event-Driven Observable with WaitSet (Recommended)
+### Event-Driven Observable with WaitSet
+
+Only a `Listener` can be observed event-driven; a `Subscriber` is always polled.
 
 ```csharp
 using Iceoryx2;
 using Iceoryx2.Reactive;
-using System.Reactive.Linq;
 
-var node = NodeBuilder.New().Create().Expect("Failed to create node");
-var service = node.ServiceBuilder()
-    .PublishSubscribe<MyData>()
-    .Open("my_service")
+using var node = NodeBuilder.New().Create().Expect("Failed to create node");
+using var service = node.ServiceBuilder()
+    .Event()
+    .Open("my_event")
     .Expect("Failed to open service");
 
-var subscriber = service.CreateSubscriber()
-    .Expect("Failed to create subscriber");
+using var listener = service.CreateListener()
+    .Expect("Failed to create listener");
 
-// Event-driven observable using WaitSet (truly async!)
-using var subscription = subscriber.AsObservableWithWaitSet<MyData>(
+using var subscription = listener.AsObservable(
     deadline: TimeSpan.FromSeconds(1))  // Optional deadline
-    .Subscribe(data => Console.WriteLine($"Received: {data}"));
+    .Subscribe(eventId => Console.WriteLine($"Event: {eventId.Value}"));
 
 Console.ReadKey();
 ```
 
-### LINQ Operators (Works with Both Modes)
+### LINQ Operators
 
 ```csharp
-// Polling-based with LINQ
 using var subscription = subscriber.AsObservable<SensorData>()
-    .Where(data => data.Temperature > 25.0)
-    .Select(data => new { data.Temperature, IsCritical = data.Temperature > 50.0 })
-    .Subscribe(result => 
-        Console.WriteLine($"Temp: {result.Temperature}°C, Critical: {result.IsCritical}"));
-
-// Event-driven with WaitSet + LINQ (recommended for production)
-using var subscription = subscriber.AsObservableWithWaitSet<SensorData>(
-    deadline: TimeSpan.FromSeconds(2))
     .Where(data => data.Temperature > 25.0)
     .Select(data => new { data.Temperature, IsCritical = data.Temperature > 50.0 })
     .Subscribe(result => 
@@ -292,8 +283,8 @@ using var subscription = subscriber.AsObservableWithWaitSet<SensorData>(
 ### Buffering and Throttling
 
 ```csharp
-// Process in batches every 100ms (event-driven)
-using var subscription = subscriber.AsObservableWithWaitSet<LogEntry>()
+// Process in batches every 100ms
+using var subscription = subscriber.AsObservable<LogEntry>()
     .Buffer(TimeSpan.FromMilliseconds(100))
     .Subscribe(batch => 
         Console.WriteLine($"Received batch of {batch.Count} log entries"));
@@ -436,7 +427,7 @@ The observable continuously polls the subscriber. Consider:
 See the [examples directory](../../examples/) for complete working examples:
 
 * `ObservableWaitSet` - Observable pattern with event multiplexing
-* `WaitSetMultiplexing` - Async/await event handling
+* `WaitSetMultiplexing` - Event multiplexing with a callback
 
 ## Building
 

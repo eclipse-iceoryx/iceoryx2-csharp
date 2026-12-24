@@ -404,7 +404,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Active Request Storage (server-side handle to an incoming request).
-    // Maps to v0.9.1's `iox2_active_request_storage_t` / `iox2_active_request_t`.
+    // Maps to the native `iox2_active_request_storage_t` / `iox2_active_request_t`.
     [StructLayout(LayoutKind.Sequential, Size = 128, Pack = 16)]
     internal struct iox2_active_request_storage_t { }
 

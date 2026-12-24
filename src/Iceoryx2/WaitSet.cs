@@ -263,6 +263,12 @@ public sealed class WaitSet : IDisposable
     /// Return CallbackProgression.Continue to keep processing, or CallbackProgression.Stop to exit.
     /// </param>
     /// <returns>Result indicating why the wait loop ended, or an error.</returns>
+    /// <remarks>
+    /// Call this method on the main thread if signals shall end it. On another thread, such as
+    /// in Task.Run, SIGINT and SIGTERM are usually noticed only when the next event arrives. There,
+    /// call <see cref="WaitAndProcessOnce(Func{WaitSetAttachmentId, CallbackProgression}, TimeSpan)"/>
+    /// in a loop instead.
+    /// </remarks>
     public Result<WaitSetRunResult, Iox2Error> WaitAndProcess(Func<WaitSetAttachmentId, CallbackProgression> callback)
     {
         return WaitAndProcessInternal(callback, disposeAttachments: true);

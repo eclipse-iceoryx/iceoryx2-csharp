@@ -1,9 +1,8 @@
 # WaitSet Event Multiplexing Example
 
 This example demonstrates how to use the `WaitSet` API for efficient
-event-driven communication without polling, using modern C# async/await patterns.
-The WaitSet uses OS-level primitives (epoll on Linux, kqueue on macOS) to
-monitor multiple event sources simultaneously.
+event-driven communication. The WaitSet uses OS-level primitives (epoll on
+Linux, kqueue on macOS) to monitor multiple event sources simultaneously.
 
 > **Note**: This example requires the iceoryx2 C library to be built and
 > available. See the main iceoryx2 documentation for build instructions.
@@ -12,18 +11,18 @@ monitor multiple event sources simultaneously.
 
 The example consists of two programs:
 
-1. **Waiter**: Asynchronously monitors multiple event services using a WaitSet
+1. **Waiter**: Monitors multiple event services using a WaitSet
 2. **Notifier**: Asynchronously sends events to a specific service
 
 ## Key Concepts
 
-### WaitSet with Async/Await
+### WaitSet
 
 * Event multiplexing mechanism that blocks until events arrive
 * No CPU polling - uses OS-level event notification
-* **Async/Await Integration**: WaitSet runs in background Task for non-blocking operation
+* The waiter runs the WaitSet on the main thread, with a timeout of 100 ms per wait
 * Can monitor multiple listeners, deadlines, and periodic intervals
-* Supports graceful shutdown via signal handling (Ctrl+C) with CancellationToken
+* Supports graceful shutdown via signal handling (Ctrl+C)
 
 ### Critical Pattern: Event Consumption
 
@@ -39,7 +38,8 @@ while (listener.TryWait().Unwrap() is { } eventId)
 
 **Why?** A wait drains all pending notifications into the `Listener` object. The
 WaitSet does not wake again for events which are buffered there, so they stay
-unprocessed until the next notification arrives.
+unprocessed until the next notification arrives. This holds only once `TryWait()`
+has been called: a callback which never calls it is woken again and again.
 
 ## Building
 
@@ -115,8 +115,15 @@ Press Ctrl+C to gracefully shut down:
 
 ```text
 ^C
-WaitSet completed with result: Ok(Interrupt)
+WaitSet completed with result: Ok(TerminationRequest)
 ```
+
+A signal can also end a single wait early with `Interrupt`. The waiter then waits
+again, and after `SIGINT` or `SIGTERM` that call returns `TerminationRequest`.
+
+A signal usually interrupts only the main thread. A wait without a timeout on
+another thread, for example `WaitAndProcess` in `Task.Run`, notices it only when
+the next event arrives.
 
 ## Architecture
 
@@ -147,7 +154,7 @@ WaitSet completed with result: Ok(Interrupt)
 
 ## API Usage
 
-### Creating a WaitSet with Async Pattern
+### Creating and Running a WaitSet
 
 ```csharp
 var node = NodeBuilder.New().Create().Expect("Failed to create node");
@@ -157,11 +164,14 @@ var waitset = node.WaitSetBuilder()
     .Create()
     .Expect("Failed to create WaitSet");
 
-// Run WaitSet in background task for non-blocking async operation
-var waitTask = Task.Run(() => waitset.WaitAndProcess(OnEvent));
-
-// Await completion
-var result = await waitTask;
+// Attach the listeners here, see below. Then wait on the main thread until
+// SIGINT or SIGTERM arrives.
+Result<WaitSetRunResult, Iox2Error> result;
+do
+{
+    result = waitset.WaitAndProcessOnce(OnEvent, TimeSpan.FromMilliseconds(100));
+}
+while (result.IsOk && result.Unwrap() is (WaitSetRunResult.AllEventsHandled or WaitSetRunResult.Interrupt));
 ```
 
 ### Attaching Listeners
@@ -263,16 +273,7 @@ the listener is declared before them.
 
 ## Performance
 
-* **Zero polling**: CPU usage is near zero when idle
+* **Low CPU**: an idle waiter only wakes every 100 ms to check for signals
 * **Low latency**: OS-level event notification wakes immediately
 * **Scalable**: Can monitor many event sources efficiently
 * **OS-optimized**: Uses native primitives for best performance
-* **Async/Await**: Non-blocking async operations allow efficient concurrent processing
-
-## Benefits of Async/Await Pattern
-
-1. **Non-blocking**: Main thread remains responsive while WaitSet runs in background
-2. **Cancellation**: Proper cancellation token support for graceful shutdown
-3. **Modern C#**: Idiomatic async/await patterns familiar to .NET developers
-4. **Integration**: Easy to integrate with other async operations in your application
-5. **Resource Efficiency**: Task-based parallelism with minimal overhead

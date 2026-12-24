@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 
 /// <summary>
 /// Demonstrates the modern IAsyncEnumerable&lt;T&gt; API for WaitSet event processing.
-/// This approach eliminates the busy-loop pitfall and provides a clean, idiomatic async/await pattern.
+/// This approach needs no callback and provides a clean, idiomatic async/await pattern.
 /// </summary>
 class Program
 {
@@ -97,7 +97,7 @@ class Program
             int receivedCount = 0;
             try
             {
-                // This is the new, clean API - no callbacks, no busy-loop risk!
+                // This is the new, clean API - no callbacks!
                 await foreach (var evt in waitSet.Events(cts.Token))
                 {
                     using (evt) // Dispose the event to clean up the attachment ID
@@ -105,8 +105,8 @@ class Program
                         // Simple pattern matching - no complex callback context needed
                         if (evt.IsFrom(guard1))
                         {
-                            // CRITICAL: Drain ALL events from the listener to avoid busy-loop
-                            // The WaitSet will keep waking up if we don't consume all pending events
+                            // CRITICAL: Drain ALL events. The first TryWait() moves them into the
+                            // listener, and the WaitSet does not wake again for events buffered there.
                             while (true)
                             {
                                 var eventId = listener1.TryWait().Unwrap();
@@ -123,7 +123,7 @@ class Program
                         }
                         else if (evt.IsFrom(guard2))
                         {
-                            // CRITICAL: Drain ALL events from the listener to avoid busy-loop
+                            // CRITICAL: Drain ALL events, as above
                             while (true)
                             {
                                 var eventId = listener2.TryWait().Unwrap();
