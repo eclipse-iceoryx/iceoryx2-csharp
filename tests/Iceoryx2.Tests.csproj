@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../src/Iceoryx2/Iceoryx2.csproj" />
+    <ProjectReference Include="../src/Iceoryx2.Reactive/Iceoryx2.Reactive.csproj" />
   </ItemGroup>
 
   <!-- Copy native library after build -->

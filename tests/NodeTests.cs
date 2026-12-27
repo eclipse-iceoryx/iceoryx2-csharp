@@ -51,4 +51,14 @@ public class NodeTests
         // TODO: Implement proper node name retrieval from C FFI
         Assert.NotNull(node.Name);
     }
+
+    [Theory]
+    [InlineData(1, NodeWaitResult.Interrupt)]
+    [InlineData(2, NodeWaitResult.TerminationRequest)]
+    [InlineData(3, NodeWaitResult.InternalError)]
+    [InlineData(99, NodeWaitResult.InternalError)]
+    public void WaitFailureCodesMapToResult(int code, NodeWaitResult expected)
+    {
+        Assert.Equal(expected, Node.MapWaitFailure(code));
+    }
 }

@@ -68,7 +68,8 @@ internal static partial class Iox2NativeMethods
     internal const int IOX2_OK = 0;
     internal const int IOX2_NODE_NAME_LENGTH = 128;
     internal const int IOX2_SERVICE_NAME_LENGTH = 255;
-    internal const int IOX2_SERVICE_ID_LENGTH = 64;
+    internal const int IOX2_SERVICE_HASH_LENGTH = 64;
+    internal const int IOX2_SERVICE_HASH_LENGTH_NULL_TERMINATED = 65;
 
     // ========================================
     // Enums
@@ -115,7 +116,8 @@ internal static partial class Iox2NativeMethods
     {
         EVENT_ID_OUT_OF_BOUNDS = IOX2_OK + 1,
         MISSED_DEADLINE = IOX2_OK + 2,
-        UNABLE_TO_ACQUIRE_ELAPSED_TIME = IOX2_OK + 3
+        UNABLE_TO_ACQUIRE_ELAPSED_TIME = IOX2_OK + 3,
+        INVALID_LISTENER_KEY = IOX2_OK + 4
     }
 
     // ========================================
@@ -191,7 +193,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Publisher Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 128, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 288, Pack = 16)]
     internal struct iox2_port_factory_publisher_builder_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -203,7 +205,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Subscriber Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 112, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 192, Pack = 16)]
     internal struct iox2_port_factory_subscriber_builder_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -215,7 +217,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Publisher Storage
-    [StructLayout(LayoutKind.Sequential, Size = 248, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 48, Pack = 16)]
     internal struct iox2_publisher_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -227,7 +229,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Subscriber Storage
-    [StructLayout(LayoutKind.Sequential, Size = 1232, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 48, Pack = 16)]
     internal struct iox2_subscriber_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -239,7 +241,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Sample Mut Storage
-    [StructLayout(LayoutKind.Sequential, Size = 64, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 256, Pack = 8)]
     internal struct iox2_sample_mut_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -275,7 +277,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Notifier Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 24, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 104, Pack = 8)]
     internal struct iox2_port_factory_notifier_builder_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -287,7 +289,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Listener Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 24, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 96, Pack = 8)]
     internal struct iox2_port_factory_listener_builder_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -299,7 +301,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Notifier Storage
-    [StructLayout(LayoutKind.Sequential, Size = 1656, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 1176, Pack = 8)]
     internal struct iox2_notifier_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -311,7 +313,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Listener Storage
-    [StructLayout(LayoutKind.Sequential, Size = 1656, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 1152, Pack = 8)]
     internal struct iox2_listener_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -342,10 +344,10 @@ internal static partial class Iox2NativeMethods
     }
 
     // Client Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 24, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 352, Pack = 16)]
     internal struct iox2_port_factory_client_builder_storage_t { }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Pack = 16)]
     internal struct iox2_port_factory_client_builder_t
     {
         public iox2_service_type_e service_type;
@@ -354,10 +356,10 @@ internal static partial class Iox2NativeMethods
     }
 
     // Server Builder Storage
-    [StructLayout(LayoutKind.Sequential, Size = 24, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 336, Pack = 16)]
     internal struct iox2_port_factory_server_builder_storage_t { }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Pack = 16)]
     internal struct iox2_port_factory_server_builder_t
     {
         public iox2_service_type_e service_type;
@@ -366,7 +368,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Client Storage
-    [StructLayout(LayoutKind.Sequential, Size = 248, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 32, Pack = 16)]
     internal struct iox2_client_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -378,7 +380,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Server Storage
-    [StructLayout(LayoutKind.Sequential, Size = 1248, Pack = 16)]
+    [StructLayout(LayoutKind.Sequential, Size = 40, Pack = 16)]
     internal struct iox2_server_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
@@ -390,7 +392,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Request Mut Storage
-    [StructLayout(LayoutKind.Sequential, Size = 64, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 240, Pack = 8)]
     internal struct iox2_request_mut_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -401,20 +403,21 @@ internal static partial class Iox2NativeMethods
         public IntPtr deleter;
     }
 
-    // Request Storage
-    [StructLayout(LayoutKind.Sequential, Size = 96, Pack = 16)]
-    internal struct iox2_request_storage_t { }
+    // Active Request Storage (server-side handle to an incoming request).
+    // Maps to the native `iox2_active_request_storage_t` / `iox2_active_request_t`.
+    [StructLayout(LayoutKind.Sequential, Size = 128, Pack = 16)]
+    internal struct iox2_active_request_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 16)]
-    internal struct iox2_request_t
+    internal struct iox2_active_request_t
     {
         public iox2_service_type_e service_type;
-        public iox2_request_storage_t value;
+        public iox2_active_request_storage_t value;
         public IntPtr deleter;
     }
 
     // Response Mut Storage
-    [StructLayout(LayoutKind.Sequential, Size = 64, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 256, Pack = 8)]
     internal struct iox2_response_mut_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -438,7 +441,7 @@ internal static partial class Iox2NativeMethods
     }
 
     // Pending Response Storage
-    [StructLayout(LayoutKind.Sequential, Size = 32, Pack = 8)]
+    [StructLayout(LayoutKind.Sequential, Size = 88, Pack = 8)]
     internal struct iox2_pending_response_storage_t { }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -593,7 +596,7 @@ internal static partial class Iox2NativeMethods
     [StructLayout(LayoutKind.Sequential)]
     internal struct iox2_static_config_t
     {
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = IOX2_SERVICE_ID_LENGTH)]
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = IOX2_SERVICE_HASH_LENGTH_NULL_TERMINATED)]
         public byte[] id;
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = IOX2_SERVICE_NAME_LENGTH)]
         public byte[] name;
@@ -618,7 +621,8 @@ internal static partial class Iox2NativeMethods
     internal enum iox2_node_wait_failure_e
     {
         INTERRUPT = IOX2_OK + 1,
-        TERMINATION_REQUEST = IOX2_OK + 2
+        TERMINATION_REQUEST = IOX2_OK + 2,
+        INTERNAL_ERROR = IOX2_OK + 3
     }
 
     // ========================================
@@ -970,25 +974,37 @@ internal static partial class Iox2NativeMethods
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void iox2_listener_drop(IntPtr listener_handle);
 
-    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_try_wait_one(
-        ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one);
+    /// <summary>
+    /// Called once per activated event id; <c>event_id_ptr</c> points to an <see cref="iox2_event_id_t"/>.
+    /// </summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void iox2_listener_wait_all_callback(
+        IntPtr event_id_ptr,
+        ulong count,
+        IntPtr callback_context);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_timed_wait_one(
+    internal static extern int iox2_listener_try_wait(
         ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one,
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int iox2_listener_timed_wait(
+        ref IntPtr listener_handle,
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context,
         ulong seconds,
         uint nanoseconds);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int iox2_listener_blocking_wait_one(
+    internal static extern int iox2_listener_blocking_wait(
         ref IntPtr listener_handle,
-        out iox2_event_id_t event_id,
-        out bool has_received_one);
+        out ulong number_of_notifications,
+        iox2_listener_wait_all_callback callback,
+        IntPtr callback_context);
 
     // ========================================
     // Service Builder Request Response API
@@ -1204,7 +1220,7 @@ internal static partial class Iox2NativeMethods
     internal static extern void iox2_log(iox2_log_level_e log_level, IntPtr origin, IntPtr message);
 
     // Note: iox2_use_console_logger() was removed in iceoryx2 v0.8.0 - console logger is now the default
-    // Note: iox2_use_file_logger() was removed in iceoryx2 v0.8.0 - requires rebuild with --features iceoryx2-loggers/file
+    // Note: iox2_use_file_logger() was removed in iceoryx2 v0.8.0 - requires rebuild with --features iceoryx2-bb-loggers/file (the crate was renamed from iceoryx2-loggers in v0.9.0)
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void iox2_set_log_level_from_env_or_default();
@@ -1225,10 +1241,8 @@ internal static partial class Iox2NativeMethods
 
     internal enum iox2_signal_handling_mode_e
     {
-        DISABLED = 0,
-        TERMINATION = 1,
-        INTERRUPT = 2,
-        TERMINATION_AND_INTERRUPT = 3
+        HANDLE_TERMINATION_REQUESTS = IOX2_OK + 1,
+        DISABLED = IOX2_OK + 2
     }
 
     internal enum iox2_callback_progression_e
@@ -1251,7 +1265,11 @@ internal static partial class Iox2NativeMethods
         INTERNAL_ERROR = IOX2_OK + 2,
         NO_ATTACHMENTS = IOX2_OK + 3,
         TERMINATION_REQUEST = IOX2_OK + 4,
-        INTERRUPT = IOX2_OK + 5
+        CLOCK_SCHEDULE_CAPACITY_EXCEEDED = IOX2_OK + 5,
+        INSUFFICIENT_CAPACITY = IOX2_OK + 6,
+        INSUFFICIENT_RESOURCES = IOX2_OK + 7,
+        INTERRUPT = IOX2_OK + 8,
+        ATTACHMENT_FAILED = IOX2_OK + 9
     }
 
     internal enum iox2_waitset_attachment_error_e
@@ -1278,9 +1296,9 @@ internal static partial class Iox2NativeMethods
     // ========================================
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern void iox2_waitset_builder_new(
-        IntPtr struct_ptr,
-        out IntPtr handle_ptr);
+    internal static extern IntPtr iox2_node_waitset_builder(
+        ref IntPtr node_handle,
+        IntPtr waitset_builder_struct_ptr);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void iox2_waitset_builder_drop(IntPtr handle);
@@ -1288,7 +1306,6 @@ internal static partial class Iox2NativeMethods
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int iox2_waitset_builder_create(
         IntPtr builder_handle,
-        iox2_service_type_e service_type,
         IntPtr struct_ptr,
         out IntPtr waitset_handle);
 

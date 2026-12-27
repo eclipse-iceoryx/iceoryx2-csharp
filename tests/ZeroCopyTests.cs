@@ -30,17 +30,17 @@ namespace Iceoryx2.Tests
         [Fact]
         public void ZeroCopy_Write_ModifiesSharedMemoryDirectly()
         {
-            var node = NodeBuilder.New()
+            using var node = NodeBuilder.New()
                 .Name("zero_copy_write_test")
                 .Create()
                 .Unwrap();
 
-            var service = node.ServiceBuilder()
+            using var service = node.ServiceBuilder()
                 .PublishSubscribe<TestData>()
-                .Open("zero_copy_write_service")
+                .Open($"zero_copy_write_service_{Guid.NewGuid():N}")
                 .Unwrap();
 
-            var publisher = service.PublisherBuilder().Create().Unwrap();
+            using var publisher = service.PublisherBuilder().Create().Unwrap();
 
             // Loan a sample
             var loanResult = publisher.Loan<TestData>();
@@ -64,18 +64,18 @@ namespace Iceoryx2.Tests
         [Fact]
         public async Task ZeroCopy_Read_AccessesSharedMemoryDirectly()
         {
-            var node = NodeBuilder.New()
+            using var node = NodeBuilder.New()
                 .Name("zero_copy_read_test")
                 .Create()
                 .Unwrap();
 
-            var service = node.ServiceBuilder()
+            using var service = node.ServiceBuilder()
                 .PublishSubscribe<TestData>()
-                .Open("zero_copy_read_service")
+                .Open($"zero_copy_read_service_{Guid.NewGuid():N}")
                 .Unwrap();
 
-            var publisher = service.PublisherBuilder().Create().Unwrap();
-            var subscriber = service.SubscriberBuilder().Create().Unwrap();
+            using var publisher = service.PublisherBuilder().Create().Unwrap();
+            using var subscriber = service.SubscriberBuilder().Create().Unwrap();
 
             // Publish data
             publisher.Send(new TestData { Id = 999, Value = 1.23 }).Unwrap();

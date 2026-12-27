@@ -25,6 +25,9 @@ namespace Iceoryx2.Reactive;
 /// </summary>
 public static class ListenerExtensions
 {
+    // How long a wait lasts at most before cancellation is checked again.
+    private static readonly TimeSpan CancellationPollInterval = TimeSpan.FromMilliseconds(100);
+
     /// <summary>
     /// Converts an iceoryx2 Listener into an IObservable&lt;EventId&gt; stream using WaitSet.
     /// This is truly event-driven using platform-specific mechanisms (epoll/kqueue), providing
@@ -34,6 +37,23 @@ public static class ListenerExtensions
     /// <param name="deadline">Optional deadline for receiving events</param>
     /// <param name="cancellationToken">Optional cancellation token to stop the observable stream</param>
     /// <returns>An IObservable&lt;EventId&gt; that emits received event IDs using event-driven WaitSet</returns>
+    /// <remarks>
+    /// <para>
+    /// The events are received and the observer is called on a background thread. Dispose the
+    /// subscription before the listener. Disposing waits up to 1 second for that thread to
+    /// finish.
+    /// </para>
+    /// <para>
+    /// Dispose returns while the thread is still running if OnNext takes longer than that, or
+    /// if it is called from inside OnNext. The listener must then stay alive until OnNext has
+    /// returned.
+    /// </para>
+    /// <para>
+    /// A failure to receive, or an exception thrown by OnNext, ends the stream through
+    /// OnError. An exception thrown by OnNext reaches OnError only for a direct subscriber,
+    /// because Rx operators unsubscribe first.
+    /// </para>
+    /// </remarks>
     /// <example>
     /// <code>
     /// using var subscription = listener.AsObservable(
@@ -49,89 +69,73 @@ public static class ListenerExtensions
         if (listener == null)
             throw new ArgumentNullException(nameof(listener));
 
-        return Observable.Create<EventId>(observer =>
+        // Not Observable.Create: its observer wrapper disposes itself when OnNext throws and
+        // then drops the OnError which reports the exception.
+        return new WorkerObservable<EventId>(observer =>
         {
+            var unsubscribed = false;
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var token = cts.Token;
 
             var task = Task.Run(() =>
             {
-                using var waitset = WaitSetBuilder.New()
-                    .Create()
-                    .Expect("Failed to create WaitSet");
-
-                using var guard = deadline.HasValue
-                    ? waitset.AttachDeadline(listener, deadline.Value).Expect("Failed to attach listener with deadline")
-                    : waitset.AttachNotification(listener).Expect("Failed to attach listener");
-
                 try
                 {
-                    while (!cts.Token.IsCancellationRequested)
+                    // The listener does not expose its node, so the WaitSet gets a private one.
+                    using var node = CreateNode();
+                    using var waitset = CreateWaitSet(node);
+                    using var guard = Attach(waitset, listener, deadline);
+
+                    while (!token.IsCancellationRequested)
                     {
-                        var waitResult = waitset.WaitAndProcess((attachmentId) =>
+                        // Observers are called here and not in the WaitSet callback, so that
+                        // their exceptions do not get lost at the FFI boundary.
+                        foreach (var eventId in Drain(listener, token))
                         {
-                            if (attachmentId.HasEventFrom(guard))
-                            {
-                                if (deadline.HasValue && attachmentId.HasMissedDeadline(guard))
-                                {
-                                    // Deadline missed - continue waiting
-                                    return CallbackProgression.Continue;
-                                }
+                            observer.OnNext(eventId);
+                        }
 
-                                // Event available - consume all pending events
-                                while (true)
-                                {
-                                    var eventResult = listener.TryWait();
-                                    if (eventResult.IsOk)
-                                    {
-                                        var eventIdOpt = eventResult.Unwrap();
-                                        if (eventIdOpt.HasValue)
-                                        {
-                                            observer.OnNext(eventIdOpt.Value);
-                                        }
-                                        else
-                                        {
-                                            break; // No more events
-                                        }
-                                    }
-                                    else
-                                    {
-                                        observer.OnError(new InvalidOperationException("Failed to receive event"));
-                                        return CallbackProgression.Stop;
-                                    }
-                                }
-                            }
-                            return CallbackProgression.Continue;
-                        });
-
-                        if (!waitResult.IsOk)
+                        if (!token.IsCancellationRequested)
                         {
-                            observer.OnError(new InvalidOperationException("WaitSet failed"));
-                            break;
+                            WaitForNotification(waitset);
                         }
                     }
-                    observer.OnCompleted();
-                }
-                catch (OperationCanceledException)
-                {
-                    observer.OnCompleted();
                 }
                 catch (Exception ex)
                 {
-                    observer.OnError(ex);
+                    if (!Volatile.Read(ref unsubscribed))
+                    {
+                        observer.OnError(ex);
+                    }
+
+                    return;
                 }
-            }, cts.Token);
+
+                // The stream was cancelled through the token and not by unsubscribing.
+                if (!Volatile.Read(ref unsubscribed))
+                {
+                    observer.OnCompleted();
+                }
+            });
 
             return Disposable.Create(() =>
             {
+                Volatile.Write(ref unsubscribed, true);
                 cts.Cancel();
-                try
+
+                // Disposing from inside OnNext runs on the worker, which cannot wait for itself.
+                if (Task.CurrentId != task.Id)
                 {
-                    task.Wait(TimeSpan.FromSeconds(1));
+                    try
+                    {
+                        task.Wait(TimeSpan.FromSeconds(1));
+                    }
+                    catch (AggregateException)
+                    {
+                        // The observer threw from OnError or OnCompleted.
+                    }
                 }
-                catch (AggregateException)
-                {
-                    // Expected when cancelled
-                }
+
                 cts.Dispose();
             });
         });
@@ -145,6 +149,11 @@ public static class ListenerExtensions
     /// <param name="deadline">Optional deadline for receiving events</param>
     /// <param name="cancellationToken">Optional cancellation token to stop the stream</param>
     /// <returns>An IAsyncEnumerable&lt;EventId&gt; that yields received event IDs</returns>
+    /// <remarks>
+    /// Cancelling the token ends the stream normally. The enumeration must be disposed before
+    /// the listener.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Waiting for or receiving an event failed.</exception>
     /// <example>
     /// <code>
     /// await foreach (var eventId in listener.AsAsyncEnumerable(
@@ -165,66 +174,96 @@ public static class ListenerExtensions
         if (listener == null)
             throw new ArgumentNullException(nameof(listener));
 
-        using var waitset = WaitSetBuilder.New()
-            .Create()
-            .Expect("Failed to create WaitSet");
-
-        using var guard = deadline.HasValue
-            ? waitset.AttachDeadline(listener, deadline.Value).Expect("Failed to attach listener with deadline")
-            : waitset.AttachNotification(listener).Expect("Failed to attach listener");
+        // The listener does not expose its node, so the WaitSet gets a private one.
+        using var node = CreateNode();
+        using var waitset = CreateWaitSet(node);
+        using var guard = Attach(waitset, listener, deadline);
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            var waitResult = waitset.WaitAndProcess((attachmentId) =>
+            foreach (var eventId in Drain(listener, cancellationToken))
             {
-                if (attachmentId.HasEventFrom(guard))
-                {
-                    if (deadline.HasValue && attachmentId.HasMissedDeadline(guard))
-                    {
-                        // Deadline missed
-                        return CallbackProgression.Continue;
-                    }
-
-                    // Event available
-                    return CallbackProgression.Stop;
-                }
-                return CallbackProgression.Continue;
-            });
-
-            if (!waitResult.IsOk)
-            {
-                yield break;
+                yield return eventId;
             }
 
-            // Consume all pending events
-            while (true)
+            if (!cancellationToken.IsCancellationRequested)
             {
-                var eventResult = listener.TryWait();
-                if (eventResult.IsOk)
-                {
-                    var eventIdOpt = eventResult.Unwrap();
-                    if (eventIdOpt.HasValue)
-                    {
-                        yield return eventIdOpt.Value;
-                    }
-                    else
-                    {
-                        break; // No more events
-                    }
-                }
-                else
-                {
-                    yield break;
-                }
+                WaitForNotification(waitset);
             }
         }
     }
 
-    private static class Observable
+    private static Node CreateNode()
     {
-        public static IObservable<T> Create<T>(Func<IObserver<T>, IDisposable> subscribe)
+        return NodeBuilder.New()
+            .Create()
+            .Expect("Failed to create Node");
+    }
+
+    private static WaitSet CreateWaitSet(Node node)
+    {
+        // Signal handling stays disabled: a WaitSet which handles termination requests
+        // consumes them, and the application would never see SIGINT or SIGTERM.
+        return node.WaitSetBuilder()
+            .SignalHandling(SignalHandlingMode.Disabled)
+            .Create()
+            .Expect("Failed to create WaitSet");
+    }
+
+    private static WaitSetGuard Attach(WaitSet waitset, Listener listener, TimeSpan? deadline)
+    {
+        return deadline.HasValue
+            ? waitset.AttachDeadline(listener, deadline.Value).Expect("Failed to attach listener with deadline")
+            : waitset.AttachNotification(listener).Expect("Failed to attach listener");
+    }
+
+    // Returns once the listener was notified, a deadline was missed or the poll interval
+    // elapsed. The caller drains the listener in all cases.
+    private static void WaitForNotification(WaitSet waitset)
+    {
+        var result = waitset.WaitAndProcessOnce(_ => CallbackProgression.Continue, CancellationPollInterval);
+        if (!result.IsOk)
         {
-            return System.Reactive.Linq.Observable.Create(subscribe);
+            throw new InvalidOperationException("WaitSet failed");
+        }
+    }
+
+    // Returns the pending events one by one. The token is checked before each event is
+    // taken, so that no event is consumed after cancellation.
+    private static IEnumerable<EventId> Drain(Listener listener, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var result = listener.TryWait();
+            if (!result.IsOk)
+            {
+                throw new InvalidOperationException("Failed to receive event");
+            }
+
+            if (result.Unwrap() is not { } eventId)
+            {
+                yield break;
+            }
+
+            yield return eventId;
+        }
+    }
+
+    private sealed class WorkerObservable<T> : IObservable<T>
+    {
+        private readonly Func<IObserver<T>, IDisposable> _subscribe;
+
+        public WorkerObservable(Func<IObserver<T>, IDisposable> subscribe)
+        {
+            _subscribe = subscribe;
+        }
+
+        public IDisposable Subscribe(IObserver<T> observer)
+        {
+            if (observer == null)
+                throw new ArgumentNullException(nameof(observer));
+
+            return _subscribe(observer);
         }
     }
 }

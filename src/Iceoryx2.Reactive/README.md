@@ -93,11 +93,29 @@ using var subscription = listener.AsObservable(
 
 **Characteristics:**
 
-* ✅ **Zero polling** - OS wakes thread only on events (epoll/kqueue)
+* ✅ **Event-driven** - events wake the thread through epoll/kqueue
 * ✅ **Low latency** - immediate wake-up when events arrive
-* ✅ **Low CPU** - thread sleeps until events
+* ✅ **Low CPU** - an idle stream only wakes every 100 ms to check for
+  cancellation
 * ✅ **Deadline support** - optional timeout for event arrival
 * ✅ **Production-ready** for event-driven architectures
+
+**Behavior of the Listener streams:**
+
+* Every notification is delivered: an ID notified N times arrives N times.
+* `AsObservable` calls the observer on a background thread. A failure to
+  receive, or an exception thrown by `OnNext`, ends the stream through
+  `OnError`. Rx operators unsubscribe before they pass the exception on, so
+  only a direct subscriber sees it in `OnError`.
+* `AsAsyncEnumerable` blocks the consuming thread while no events arrive. It
+  throws `InvalidOperationException` when waiting or receiving fails.
+* Cancelling the token ends the stream normally.
+* The streams do not handle `SIGINT` or `SIGTERM`.
+* Dispose the subscription or enumeration before the listener. Disposing a
+  subscription can block for up to 1 second. If it is disposed from inside
+  `OnNext`, or `OnNext` takes longer than that, `Dispose` returns while the
+  background thread is still running; keep the listener alive until `OnNext` has
+  returned.
 
 ### Architecture: Pub/Sub vs. Event System
 
@@ -228,43 +246,34 @@ using var subscription = subscriber.AsObservable<MyData>()
 Console.ReadKey();
 ```
 
-### Event-Driven Observable with WaitSet (Recommended)
+### Event-Driven Observable with WaitSet
+
+Only a `Listener` can be observed event-driven; a `Subscriber` is always polled.
 
 ```csharp
 using Iceoryx2;
 using Iceoryx2.Reactive;
-using System.Reactive.Linq;
 
-var node = NodeBuilder.New().Create().Expect("Failed to create node");
-var service = node.ServiceBuilder()
-    .PublishSubscribe<MyData>()
-    .Open("my_service")
+using var node = NodeBuilder.New().Create().Expect("Failed to create node");
+using var service = node.ServiceBuilder()
+    .Event()
+    .Open("my_event")
     .Expect("Failed to open service");
 
-var subscriber = service.CreateSubscriber()
-    .Expect("Failed to create subscriber");
+using var listener = service.CreateListener()
+    .Expect("Failed to create listener");
 
-// Event-driven observable using WaitSet (truly async!)
-using var subscription = subscriber.AsObservableWithWaitSet<MyData>(
+using var subscription = listener.AsObservable(
     deadline: TimeSpan.FromSeconds(1))  // Optional deadline
-    .Subscribe(data => Console.WriteLine($"Received: {data}"));
+    .Subscribe(eventId => Console.WriteLine($"Event: {eventId.Value}"));
 
 Console.ReadKey();
 ```
 
-### LINQ Operators (Works with Both Modes)
+### LINQ Operators
 
 ```csharp
-// Polling-based with LINQ
 using var subscription = subscriber.AsObservable<SensorData>()
-    .Where(data => data.Temperature > 25.0)
-    .Select(data => new { data.Temperature, IsCritical = data.Temperature > 50.0 })
-    .Subscribe(result => 
-        Console.WriteLine($"Temp: {result.Temperature}°C, Critical: {result.IsCritical}"));
-
-// Event-driven with WaitSet + LINQ (recommended for production)
-using var subscription = subscriber.AsObservableWithWaitSet<SensorData>(
-    deadline: TimeSpan.FromSeconds(2))
     .Where(data => data.Temperature > 25.0)
     .Select(data => new { data.Temperature, IsCritical = data.Temperature > 50.0 })
     .Subscribe(result => 
@@ -274,8 +283,8 @@ using var subscription = subscriber.AsObservableWithWaitSet<SensorData>(
 ### Buffering and Throttling
 
 ```csharp
-// Process in batches every 100ms (event-driven)
-using var subscription = subscriber.AsObservableWithWaitSet<LogEntry>()
+// Process in batches every 100ms
+using var subscription = subscriber.AsObservable<LogEntry>()
     .Buffer(TimeSpan.FromMilliseconds(100))
     .Subscribe(batch => 
         Console.WriteLine($"Received batch of {batch.Count} log entries"));
@@ -367,7 +376,7 @@ Converts a Subscriber into an `IAsyncEnumerable<T>` stream.
 
 ### Polling vs. Event-Driven
 
-⚠️ **Important**: The Reactive Extensions are **polling-based**, not truly
+⚠️ **Important**: The `Subscriber` extensions are **polling-based**, not truly
 event-driven. The `AsObservable<T>()` and `AsAsyncEnumerable<T>()` methods
 poll the subscriber with `Task.Delay()` between checks.
 
@@ -418,7 +427,7 @@ The observable continuously polls the subscriber. Consider:
 See the [examples directory](../../examples/) for complete working examples:
 
 * `ObservableWaitSet` - Observable pattern with event multiplexing
-* `WaitSetMultiplexing` - Async/await event handling
+* `WaitSetMultiplexing` - Event multiplexing with a callback
 
 ## Building
 

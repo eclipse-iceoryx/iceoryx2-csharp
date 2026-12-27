@@ -1,26 +1,17 @@
 # WaitSet IAsyncEnumerable Example
 
 This example demonstrates the modern `IAsyncEnumerable<WaitSetEvent>` API for
-processing WaitSet events. This approach provides significant advantages over
-the traditional callback pattern.
+processing WaitSet events. It integrates better with async code than the
+callback pattern.
 
 ## The Problem with Callbacks
 
-The traditional WaitSet callback API has a critical usability issue: **the
-busy-loop pitfall**. If developers don't consume all pending events in their
-callback, the WaitSet enters a busy-loop that wastes CPU cycles. From the
-WaitSet README:
-
-> **⚠️ IMPORTANT:** The callback **MUST** consume all pending events (by calling
-> `TryWait()` until it returns `None`) to avoid a busy-loop!
-
-This is a classic "pit of failure"—a pattern that's easy to get wrong with
-severe performance consequences.
+The callback API needs a separate callback function and often a context object
+to carry state into it.
 
 ## The Solution: IAsyncEnumerable
 
-The new `Events()` method provides a modern, async-friendly API that eliminates
-this pitfall entirely:
+The `Events()` method provides an async-friendly API:
 
 ```csharp
 public async IAsyncEnumerable<WaitSetEvent> Events(CancellationToken cancellationToken = default)
@@ -28,13 +19,16 @@ public async IAsyncEnumerable<WaitSetEvent> Events(CancellationToken cancellatio
 
 ### Benefits
 
-1. **Eliminates the Busy-Loop Pitfall**: The library correctly handles event
-   consumption internally
-2. **Simplifies User Code**: Replaces complex callback state management with
+1. **Simplifies User Code**: Replaces complex callback state management with
    standard `await foreach`
-3. **Integrates with Async LINQ**: Use operators from `System.Linq.Async`
+2. **Integrates with Async LINQ**: Use operators from `System.Linq.Async`
    (`Where`, `Select`, `Buffer`, etc.)
-4. **Proper Cancellation Support**: First-class `CancellationToken` integration
+3. **Proper Cancellation Support**: First-class `CancellationToken` integration
+
+`Events()` does not consume the events of your listeners. For every WaitSet
+event, call `TryWait()` until it returns null. A wait drains all pending
+notifications into the `Listener` object, and the WaitSet does not wake again
+for events which are buffered there.
 
 ## API Comparison
 
@@ -52,12 +46,12 @@ public class CallbackContext
 
 var context = new CallbackContext { ... };
 
-// Callback function with manual loop - easy to forget to consume all events!
+// Callback function with manual drain loop
 var waitTask = Task.Run(() => waitset.WaitAndProcess(attachmentId =>
 {
     if (attachmentId.HasEventFrom(context.Guard1))
     {
-        // Must remember to call TryWait() until None!
+        // Must call TryWait() until it returns null
         while (true)
         {
             var eventId = context.Listener1.TryWait().Unwrap();
@@ -72,7 +66,7 @@ var waitTask = Task.Run(() => waitset.WaitAndProcess(attachmentId =>
 ### After (IAsyncEnumerable Pattern)
 
 ```csharp
-// Simple, clean, and safe!
+// No callback and no context class
 var guard1 = waitSet.AttachNotification(listener1).Unwrap();
 var guard2 = waitSet.AttachNotification(listener2).Unwrap();
 
@@ -80,18 +74,16 @@ await foreach (var evt in waitSet.Events(cancellationToken))
 {
     if (evt.IsFrom(guard1))
     {
-        var eventId = listener1.TryWait().Unwrap();
-        if (eventId.HasValue)
+        while (listener1.TryWait().Unwrap() is { } eventId)
         {
-            Console.WriteLine($"Event: {eventId.Value}");
+            Console.WriteLine($"Event: {eventId}");
         }
     }
     else if (evt.IsFrom(guard2))
     {
-        var eventId = listener2.TryWait().Unwrap();
-        if (eventId.HasValue)
+        while (listener2.TryWait().Unwrap() is { } eventId)
         {
-            Console.WriteLine($"Event: {eventId.Value}");
+            Console.WriteLine($"Event: {eventId}");
         }
     }
 }
@@ -231,8 +223,8 @@ Shutting down...
 
 ## Key Takeaways
 
-* ✅ **Use `Events()` for new code** - it's safer and more idiomatic
-* ✅ **No more busy-loop risk** - the library handles event consumption
+* ✅ **Use `Events()` for new code** - it's more idiomatic
+* ⚠️ **Drain your listeners** - call `TryWait()` until it returns null
 * ✅ **Clean async/await pattern** - integrates naturally with modern C#
 * ✅ **Powerful composition** - works with async LINQ operators
 * ⚠️ **Callback API still available** - for advanced scenarios requiring

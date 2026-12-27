@@ -11,6 +11,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 using Iceoryx2;
+using System;
+using System.Collections.Generic;
 using Xunit;
 
 namespace Iceoryx2.Tests;
@@ -62,7 +64,7 @@ public class ServiceDiscoveryTests
             // Create a test service
             var service = serviceNode.ServiceBuilder()
                 .PublishSubscribe<int>()
-                .Open("test_discovery_service")
+                .Open($"test_discovery_service_{Guid.NewGuid():N}")
                 .Expect("Failed to create test service");
 
             try
@@ -110,7 +112,7 @@ public class ServiceDiscoveryTests
             // Create a pub/sub service
             var service = serviceNode.ServiceBuilder()
                 .PublishSubscribe<int>()
-                .Open("test_config_service")
+                .Open($"test_config_service_{Guid.NewGuid():N}")
                 .Expect("Failed to create service");
 
             try
@@ -135,5 +137,39 @@ public class ServiceDiscoveryTests
             serviceNode.Dispose();
             discoveryNode.Dispose();
         }
+    }
+
+    [Fact]
+    public void ServiceList_ReturnsExactNameAndPattern()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var eventName = $"discovery_event_{suffix}";
+        var pubSubName = $"discovery_pubsub_{suffix}";
+
+        using var node = NodeBuilder.New()
+            .Name("exact_discovery_node")
+            .Create()
+            .Expect("Failed to create node");
+        using var eventService = node.ServiceBuilder()
+            .Event()
+            .Open(eventName)
+            .Expect("Failed to create event service");
+        using var pubSubService = node.ServiceBuilder()
+            .PublishSubscribe<int>()
+            .Open(pubSubName)
+            .Expect("Failed to create publish-subscribe service");
+
+        var services = node.List().Expect("Failed to list services");
+
+        AssertListed(services, eventName, MessagingPattern.Event);
+        AssertListed(services, pubSubName, MessagingPattern.PublishSubscribe);
+    }
+
+    private static void AssertListed(List<ServiceStaticConfig> services, string name, MessagingPattern pattern)
+    {
+        var service = Assert.Single(services, s => s.Name == name);
+        Assert.Equal(pattern, service.MessagingPattern);
+        Assert.NotEmpty(service.Id);
+        Assert.DoesNotContain('\0', service.Id);
     }
 }

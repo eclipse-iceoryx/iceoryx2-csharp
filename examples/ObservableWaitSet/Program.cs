@@ -48,7 +48,8 @@ static class WaitSetObservableExtensions
                 {
                     if (attachmentId.HasEventFrom(guards[i]))
                     {
-                        // Consume ALL pending events to avoid busy loop
+                        // Consume ALL pending events: the WaitSet does not wake again for
+                        // events which the listener has buffered.
                         while (true)
                         {
                             var eventResult = listeners[i].TryWait();
@@ -107,10 +108,8 @@ static class WaitSetObservableExtensions
                             break;
                         }
 
-                        var runResult = result.Unwrap();
-                        // Check if we should stop due to signal or explicit stop request
-                        if (runResult == WaitSetRunResult.TerminationRequest ||
-                            runResult == WaitSetRunResult.Interrupt)
+                        // Interrupt only means that some signal ended this wait early, so wait again.
+                        if (result.Unwrap() == WaitSetRunResult.TerminationRequest)
                         {
                             break;
                         }
@@ -201,9 +200,10 @@ class Program
                 .Expect("Failed to create listener"))
             .ToArray();
 
-        // Create WaitSet
-        var waitSet = WaitSetBuilder.New()
-            .SignalHandling(SignalHandlingMode.TerminationAndInterrupt)
+        // Create WaitSet. Signal handling is disabled, because a WaitSet which handles signals
+        // consumes them and Console.CancelKeyPress would never fire.
+        var waitSet = node.WaitSetBuilder()
+            .SignalHandling(SignalHandlingMode.Disabled)
             .Create()
             .Expect("Failed to create WaitSet");
 
@@ -223,48 +223,51 @@ class Program
         // Create Observable stream from WaitSet
         // IMPORTANT: Use Publish().RefCount() to share the single WaitSet across multiple subscribers
         // Without this, each subscription would try to call WaitAndProcess() concurrently, causing panics
-        var eventStream = waitSet.ToObservable(guards, listeners, serviceNames, cts.Token)
+        var eventStream = waitSet.ToObservable(guards, listeners, serviceNames)
             .Publish()
             .RefCount();
 
+        // Disposing the last subscription stops the WaitSet and waits for its background task
+        var subscriptions = new CompositeDisposable();
+
         // Example 1: Simple subscription - print all events
         Console.WriteLine("\n=== Simple Event Stream ===");
-        var subscription1 = eventStream
+        subscriptions.Add(eventStream
             .Subscribe(
                 onNext: evt => Console.WriteLine($"[{evt.Timestamp:HH:mm:ss.fff}] Service '{evt.ServiceName}' → Event ID: {evt.EventId.Value}"),
                 onError: ex => Console.WriteLine($"Error: {ex.Message}"),
                 onCompleted: () => Console.WriteLine("Event stream completed")
-            );
+            ));
 
         // Example 2: Filter events by service name
         Console.WriteLine("\n=== Filtered Stream (specific service) ===");
         if (serviceNames.Length > 0)
         {
-            var subscription2 = eventStream
+            subscriptions.Add(eventStream
                 .Where(evt => evt.ServiceName == serviceNames[0])
-                .Subscribe(evt => Console.WriteLine($"  Filtered: {evt.ServiceName} → {evt.EventId.Value}"));
+                .Subscribe(evt => Console.WriteLine($"  Filtered: {evt.ServiceName} → {evt.EventId.Value}")));
         }
 
         // Example 3: Group events by service and count
         Console.WriteLine("\n=== Event Counting (every 5 seconds) ===");
-        var subscription3 = eventStream
+        subscriptions.Add(eventStream
             .GroupBy(evt => evt.ServiceName)
             .SelectMany(group =>
                 group.Buffer(TimeSpan.FromSeconds(5))
                      .Where(buffer => buffer.Count > 0)
                      .Select(buffer => new { Service = group.Key, Count = buffer.Count })
             )
-            .Subscribe(stats => Console.WriteLine($"  Stats: '{stats.Service}' received {stats.Count} events in last 5s"));
+            .Subscribe(stats => Console.WriteLine($"  Stats: '{stats.Service}' received {stats.Count} events in last 5s")));
 
         // Example 4: Throttle events - only process one per second per service
         Console.WriteLine("\n=== Throttled Stream (1/sec max per service) ===");
-        var subscription4 = eventStream
+        subscriptions.Add(eventStream
             .GroupBy(evt => evt.ServiceName)
             .SelectMany(group =>
                 group.Throttle(TimeSpan.FromSeconds(1))
                      .Select(evt => $"Throttled: {evt.ServiceName} → {evt.EventId.Value}")
             )
-            .Subscribe(msg => Console.WriteLine($"  {msg}"));
+            .Subscribe(msg => Console.WriteLine($"  {msg}")));
 
         // Example 5: Combine events from multiple services
         Console.WriteLine("\n=== Combined Stream (zip multiple services) ===");
@@ -273,22 +276,22 @@ class Program
             var service1Stream = eventStream.Where(e => e.ServiceName == serviceNames[0]);
             var service2Stream = eventStream.Where(e => e.ServiceName == serviceNames[1]);
 
-            var subscription5 = service1Stream
+            subscriptions.Add(service1Stream
                 .Zip(service2Stream, (e1, e2) =>
                     $"Pair: [{e1.ServiceName}:{e1.EventId.Value}] + [{e2.ServiceName}:{e2.EventId.Value}]")
-                .Subscribe(msg => Console.WriteLine($"  {msg}"));
+                .Subscribe(msg => Console.WriteLine($"  {msg}")));
         }
 
         // Example 6: Async processing with SelectMany
         Console.WriteLine("\n=== Async Processing ===");
-        var subscription6 = eventStream
+        subscriptions.Add(eventStream
             .SelectMany(async evt =>
             {
                 // Simulate async processing
                 await Task.Delay(10);
                 return $"Processed: {evt.ServiceName} → {evt.EventId.Value}";
             })
-            .Subscribe(msg => Console.WriteLine($"  {msg}"));
+            .Subscribe(msg => Console.WriteLine($"  {msg}")));
 
         Console.WriteLine("\n✓ All Observable subscriptions active. Press Ctrl+C to stop...\n");
 
@@ -302,21 +305,14 @@ class Program
             Console.WriteLine("\n\nShutting down...");
         }
 
-        // Cleanup subscriptions first - this stops the WaitSet
-        subscription1.Dispose();
-        subscription3.Dispose();
-        subscription4.Dispose();
-        subscription6.Dispose();
+        // Dispose the subscriptions first - this stops the WaitSet
+        subscriptions.Dispose();
 
-        // Give a moment for WaitSet to fully stop
-        await Task.Delay(100);
-
-        // Dispose WaitSet BEFORE guards to ensure it's not using file descriptors
-        waitSet.Dispose();
-
-        // Now safe to dispose guards, listeners, services
+        // Then the guards, the WaitSet and the listeners, in this order. Otherwise the native
+        // library can abort the process.
         foreach (var guard in guards)
             guard.Dispose();
+        waitSet.Dispose();
         foreach (var listener in listeners)
             listener.Dispose();
         foreach (var service in services)

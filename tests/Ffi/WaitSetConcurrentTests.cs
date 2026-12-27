@@ -39,7 +39,7 @@ public class WaitSetConcurrentTests
                 using var evtService = node.ServiceBuilder().Event().Open(serviceName).Expect("service");
                 using var notifier = evtService.CreateNotifier().Expect("notifier");
                 using var listener = evtService.CreateListener().Expect("listener");
-                using var waitset = WaitSetBuilder.New().Create().Expect("waitset");
+                using var waitset = node.WaitSetBuilder().Create().Expect("waitset");
                 using var guard = waitset.AttachNotification(listener).Expect("guard");
 
                 notifier.Notify(new EventId((ulong)local)).Expect("notify");
@@ -49,7 +49,7 @@ public class WaitSetConcurrentTests
                 {
                     hits++;
                     return CallbackProgression.Stop;
-                });
+                }, TimeSpan.FromSeconds(5));
                 Assert.True(runResult.IsOk);
                 return hits;
             });
@@ -68,13 +68,22 @@ public class WaitSetConcurrentTests
         using var evtService = node.ServiceBuilder().Event().Open(serviceName).Expect("service");
         using var notifier = evtService.CreateNotifier().Expect("notifier");
         using var listener = evtService.CreateListener().Expect("listener");
-        using var waitset = WaitSetBuilder.New().Create().Expect("waitset");
+        using var waitset = node.WaitSetBuilder().Create().Expect("waitset");
         using var guard = waitset.AttachNotification(listener).Expect("guard");
 
         notifier.Notify(new EventId(0UL)).Expect("notify");
 
         // A throwing callback must not propagate across the FFI boundary.
-        var result = waitset.WaitAndProcessOnce(_ => throw new InvalidOperationException("boom"));
+        var invoked = false;
+        var result = waitset.WaitAndProcessOnce(
+            _ =>
+            {
+                invoked = true;
+                throw new InvalidOperationException("boom");
+            },
+            TimeSpan.FromSeconds(5));
+
+        Assert.True(invoked, "The callback was not called.");
 
         // WaitAndProcessOnce should still return Ok — the trampoline swallowed
         // the exception and returned STOP, and the native call succeeded.

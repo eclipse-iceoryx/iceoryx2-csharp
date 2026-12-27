@@ -15,6 +15,25 @@ namespace Iceoryx2;
 /// <summary>
 /// Defines how the WaitSet handles POSIX signals (SIGTERM, SIGINT).
 /// </summary>
+/// <remarks>
+/// <para>
+/// The native library only knows whether termination requests are handled or not. It does not
+/// distinguish <see cref="Termination"/>, <see cref="Interrupt"/> and
+/// <see cref="TerminationAndInterrupt"/>: each of them handles both signals, and
+/// <see cref="WaitSet.SignalHandlingMode"/> reports <see cref="TerminationAndInterrupt"/>.
+/// </para>
+/// <para>
+/// A WaitSet which handles signals consumes them, so <see cref="System.Console.CancelKeyPress"/>
+/// does not fire.
+/// </para>
+/// <para>
+/// A signal usually interrupts only the main thread. A wait without a timeout on another
+/// thread, which includes <see cref="WaitSet.Events(System.Threading.CancellationToken)"/>,
+/// notices the signal only when the next event arrives. Wait on the main thread, or call
+/// <see cref="WaitSet.WaitAndProcessOnce(System.Func{WaitSetAttachmentId, CallbackProgression}, System.TimeSpan)"/>
+/// in a loop.
+/// </para>
+/// </remarks>
 public enum SignalHandlingMode
 {
     /// <summary>
@@ -23,12 +42,12 @@ public enum SignalHandlingMode
     Disabled = 0,
 
     /// <summary>
-    /// Wake up on SIGTERM (termination signal).
+    /// Wake up on SIGTERM and SIGINT. Same as <see cref="TerminationAndInterrupt"/>.
     /// </summary>
     Termination = 1,
 
     /// <summary>
-    /// Wake up on SIGINT (interrupt signal, e.g., Ctrl+C).
+    /// Wake up on SIGTERM and SIGINT. Same as <see cref="TerminationAndInterrupt"/>.
     /// </summary>
     Interrupt = 2,
 
